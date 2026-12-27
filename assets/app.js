@@ -230,18 +230,18 @@ function viewBrief() {
   const kp = [];
   if (G) kp.push(kpi('Global · Doanh thu MTD', usd(G.mtd.rev), `${G.tgt.rev ? pct(G.mtd.rev / G.tgt.rev) + ' target tháng · tiến độ ' + pct(G.mtd.rev / G.pace) : 'chưa có target'}${G.tgt.rev ? bar(G.mtd.rev / G.tgt.rev) : ''}`, 'Base cost × units, như dash Lignarc. Target: Cashflow 26+27'));
   if (G) kp.push(kpi('Global · Margin 30 ngày', pct(G.l30.margin, 1), `Profit ${usd(G.l30.profit)} ${delta(G.l30.profit, G.p30.profit)}`, 'Profit ÷ Revenue, sau COGS, phí, deduction, ads'));
-  if (L) kp.push(kpi('Local · Kệ bán tháng này', `${L.mtd.units}<small>/ ${L.tgtUnits || '–'}</small>`, `tiến độ ${L.paceUnits ? pct(L.mtd.units / L.paceUnits) : '–'} · NMV ${vndS(L.mtd.nmv)}₫${L.tgtUnits ? bar(L.mtd.units / L.tgtUnits) : ''}`, 'Đơn không hủy. Target theo kế hoạch 2.700 kệ'));
+  if (L) kp.push(kpi('Local · Kệ bán tháng này', `${L.mtd.units}<small>/ ${L.tgtUnits || '–'}</small>`, `tiến độ ${L.paceUnits ? pct(L.mtd.units / L.paceUnits) : '–'} · NMV ${vndS(L.mtd.nmv)}₫${L.tgtUnits ? bar(L.mtd.units / L.tgtUnits) : ''}`, 'Đơn không hủy, đã trừ hoàn tiền. Target theo Projection plan của dash Local'));
   if (L) kp.push(kpi('Local · Thực thu / kệ', vnd(L.l30.unitNet), `target ${vnd(L.plan.netPerUnit)} · giá sàn ${vnd(L.plan.floorPrice)}`, '(Giá bán − voucher shop − phí sàn) ÷ số kệ, 30 ngày'));
   const nP0 = iss.filter(i => i.effSev === 'P0' && i.kind === 'issue').length, nP1 = iss.filter(i => i.effSev === 'P1' && i.kind === 'issue').length, od = S.led.tasks.filter(t => t.overdue).length, rv = S.led.tasks.filter(t => t.state === 'review').length;
   return `<div class="page-head"><div><h1>${hello}, ${esc(((CFG.TEAM || []).find(p => p.id === S.me.id) || {}).short || (S.me.name || '').split(' ').pop())}</h1><p>${new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p></div>
     <div class="fresh">${S.me.lg ? freshPill('Lignarc', S.G && S.G.updatedAt, S.src.gErr) : ''}${S.me.lf ? freshPill('Kệ 3 tầng', S.L && S.L.updatedAt, S.src.lErr) : ''}${S.me.nk || (isDemo && S.me.lf) ? freshPill('Nikon', S.N && S.N.updatedAt, S.src.nErr) : ''}${S.apiErr ? `<span class="pill warn"><i></i>Sổ giao việc: ${esc(S.apiErr)}</span>` : ''}</div></div>
-  <section class="card glass"><h3>Tóm tắt sáng nay</h3><div class="brief-lines">${briefLines().map(x => `<div>${x}</div>`).join('')}</div></section>
+  <section class="card glass"><div class="card-head"><h3>Tóm tắt sáng nay</h3>${isMgr() ? '<button class="btn pri" id="bodBtn">Báo cáo BOD</button>' : ''}</div><div class="brief-lines">${briefLines().map(x => `<div>${x}</div>`).join('')}</div></section>
   <div class="grid g-kpi">${kp.join('')}</div>
   <div class="grid g-kpi">${kpi('Issue Critical (P0)', `<span style="color:var(--crit-ink)">${nP0}</span>`, `${nP1} High (P1)`)}${kpi('Việc quá hạn', String(od), `${S.led.tasks.filter(t => t.state !== 'closed').length} việc đang mở`)}${kpi('Chờ duyệt', String(rv), 'Nhân viên báo xong, cần đối chiếu')}${kpi('Miss báo cáo', `<span style="color:${miss ? 'var(--crit-ink)' : 'inherit'}">${miss}</span>`, 'Issue P0/P1 quá 24h nhân viên chưa báo')}</div>
   <div class="grid g-21">
     ${card('Cần quyết ngay', 'Issue chưa giao, xếp theo mức độ × tiền bị ảnh hưởng × số ngày tồn', top.length ? top.map(i => issueRow(i, true)).join('') : '<div class="empty2">Không có issue mở 🎉</div>', `<button class="btn ghost" data-goto="radar">Xem tất cả ${iss.length}</button>`)}
     <div class="grid" style="align-content:start">
-      ${isMgr() ? ['trang', 'phu'].map(id => { const c = cards[id]; return card(esc(c.name), id === 'trang' ? 'Global · Wayfair / Amazon' : 'Local · Shopee', `<div class="score"><div class="ring2" style="--p:${c.score};--c:${c.score >= 80 ? 'var(--good)' : c.score >= 60 ? 'var(--warn)' : 'var(--crit)'}"><div><b>${c.score}</b><span>/ 100</span></div></div><div class="statgrid" style="grid-template-columns:repeat(2,1fr)"><div class="stat ${c.p0 ? 'bad' : ''}"><b>${c.p0}</b><span>Issue P0</span></div><div class="stat ${c.overdue ? 'bad' : ''}"><b>${c.overdue}</b><span>Việc quá hạn</span></div><div class="stat ${c.missReport ? 'bad' : ''}"><b>${c.missReport}</b><span>Miss báo cáo</span></div><div class="stat"><b>${c.onTimeRate == null ? '–' : pct(c.onTimeRate)}</b><span>Đúng hạn</span></div></div></div>`, `<button class="btn ghost" data-goto="team">Chi tiết</button>`); }).join('') : ''}
+      ${isMgr() ? ['trang', 'phu'].map(id => { const c = cards[id]; return card(esc(c.name), id === 'trang' ? 'Global · Wayfair' : 'Local · Shopee', `<div class="score"><div class="ring2" style="--p:${c.score};--c:${c.score >= 80 ? 'var(--good)' : c.score >= 60 ? 'var(--warn)' : 'var(--crit)'}"><div><b>${c.score}</b><span>/ 100</span></div></div><div class="statgrid" style="grid-template-columns:repeat(2,1fr)"><div class="stat ${c.p0 ? 'bad' : ''}"><b>${c.p0}</b><span>Issue P0</span></div><div class="stat ${c.overdue ? 'bad' : ''}"><b>${c.overdue}</b><span>Việc quá hạn</span></div><div class="stat ${c.missReport ? 'bad' : ''}"><b>${c.missReport}</b><span>Miss báo cáo</span></div><div class="stat"><b>${c.onTimeRate == null ? '–' : pct(c.onTimeRate)}</b><span>Đúng hạn</span></div></div></div>`, `<button class="btn ghost" data-goto="team">Chi tiết</button>`); }).join('') : ''}
       ${opp.length ? card('Cơ hội', 'Hệ thống gợi ý để tăng trưởng', opp.map(i => issueRow(i, true)).join('')) : ''}
     </div>
   </div>`;
@@ -274,6 +274,53 @@ function hbars(list, fmt, n = 8, color) {
 }
 function vs(a, t, inv) { if (!t) return ''; const r = a / t; return `<span class="delta ${(r >= 1) !== !!inv ? 'up' : 'down'}">${pct(r)} KH</span>`; }
 
+
+/* ---------- shared blocks for the new dashboard data ---------- */
+const dShort = iso => iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : '–';
+const quick = (base, links) => `<div class="quick">${links.map(([h, l]) => `<a class="chip" href="${base}#${h}" target="_blank" rel="noopener">${l} ↗</a>`).join('')}</div>`;
+function inboundCard(G) {
+  if (!G.inbound || !G.inbound.length) return '';
+  return G.inbound.map(b => { const gaps = b.rows.filter(r => r.gap > 0);
+    return card(`Lô hàng đang về · ${esc(b.po)}`, `${b.units} units${b.value ? ' · ' + usd(b.value) + (b.cogsEst ? ' COGS ước tính' : '') : ''}${b.container ? ' · container ' + esc(b.container) : ''}${b.cbm ? ' · ' + b.cbm + ' CBM' : ''} · tiến độ Partner Home ngày ${dShort(b.trackAt || G.today)}`,
+      `<div class="trk2">${b.track.map((x, i) => `<div class="${i < b.done ? 'done' : ''}${i === b.done ? ' next' : ''}"><i></i><b>${esc(x[0])}</b><span>${dShort(x[1])}${x[2] || x[1] <= G.today ? '' : ' (dự kiến)'}</span></div>`).join('')}</div>
+      <div class="inb-sum"><div><b>${b.eta ? dShort(b.eta) : '–'}</b><span>ETA kho CastleGate</span></div><div><b>${b.days != null ? (b.days >= 0 ? b.days + ' ngày' : 'đã quá ' + -b.days + ' ngày') : '–'}</b><span>Còn lại</span></div><div><b class="${gaps.length ? 'neg' : ''}">${gaps.length}</b><span>SKU đứt hàng trước khi về</span></div></div>
+      <div class="tw"><table class="t"><tr><th>SKU</th><th class="r">Sắp về</th><th class="r">Tồn bán được</th><th class="r">Bán/ngày 30N</th><th class="r">Hết hàng</th><th class="r">Ngày trống</th></tr>
+      ${b.rows.slice().sort((x, y) => y.gap - x.gap).map(r => `<tr><td><b>${esc(r.part)}</b><br><span class="sub">${esc(r.name)}</span></td><td class="r">${r.qty}</td><td class="r">${r.av}</td><td class="r">${r.v ? r.v.toFixed(r.v < 1 ? 2 : 1) : '–'}</td><td class="r">${r.out ? dShort(r.out) : '–'}</td><td class="r ${r.gap ? 'neg' : ''}"><b>${r.gap || 0}</b></td></tr>`).join('')}</table></div>
+      ${gaps.length ? `<p class="sub" style="margin-top:10px"><b>Giữ tồn:</b> hạ bid ads, không giảm giá sâu với ${gaps.map(r => esc(r.part)).join(', ')} cho tới khi lô về.</p>` : ''}`); }).join('');
+}
+function mcfCard(G) {
+  const q = G.mcf || []; if (!q.length) return '';
+  const fmt = iso => iso ? new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '–';
+  return card(`Đơn Amazon cần ship qua Multichannel · ${q.length}`, 'FBM chưa ship, gấp nhất trước · giờ Việt Nam · phụ trách ' + esc(OWN.manager ? OWN.manager.name : 'quản lý'), `<div class="mcf">${q.map(x => { const u = x.h == null ? 'warn' : x.h < 24 ? 'crit' : x.h < 48 ? 'warn' : 'ok';
+    return `<div class="mq ${u}"><div><b class="mono">${esc(x.id)}</b><span class="sub">${esc(x.part)} × ${x.qty} · ${esc(x.svc || 'Standard')} · ${esc(x.loc || '')}</span></div><div class="r"><b>${x.h != null ? (x.h < 0 ? 'trễ ' + Math.round(-x.h) + 'h' : 'còn ' + Math.round(x.h) + 'h') : '–'}</b><span class="sub">ship trước ${fmt(x.sb)}</span></div><a class="btn ghost" href="https://sellercentral.amazon.com/orders-v3/order/${encodeURIComponent(x.id)}" target="_blank" rel="noopener">Mở đơn ↗</a></div>`; }).join('')}</div>`);
+}
+function colorCard(L) {
+  const P = L.plan, c = L.mtd.colors, t = L.tgtColor, k = L.dNow / L.dIn, c30 = L.l30.colors;
+  const row = (lab, a, tg, col) => `<div class="crow"><div class="crow-h"><b>${lab}</b><span>${a}${tg ? ' / ' + tg + ' kệ · tiến độ ' + Math.round(tg * k) : ' kệ'}</span></div>${bar(tg ? a / tg : 0, col)}${tg ? `<span class="sub">${pct(a / Math.max(1, tg * k))} tiến độ</span>` : ''}</div>`;
+  return card('Kệ theo màu · tháng này', P.src === 'projection' ? `So với Projection plan · kịch bản ${esc(P.scen || '–')}` : 'Màu đọc từ tên phân loại', row('Xanh lá', c.g, t && t.g, 'linear-gradient(90deg,#b7e4c7,#74c69d)') + row('Trắng', c.w, t && t.w, 'linear-gradient(90deg,#f1e9dc,#d6c7ae)') + (c.o ? `<p class="sub">${c.o} kệ chưa rõ màu (combo / phân loại cũ)</p>` : '') +
+    `<p class="sub" style="margin-top:10px">30 ngày: Xanh ${c30.g} · Trắng ${c30.w}</p>`);
+}
+function waitCard(L, label) {
+  const w = L.waiting || []; if (!w.length) return '';
+  return card(`Đơn chờ bàn giao ĐVVC · ${w.length}`, 'Chưa giao cho đơn vị vận chuyển · quá 24h bị tính giao hàng trễ', `<div class="tw"><table class="t"><tr><th>Mã đơn</th><th>Trạng thái</th><th class="r">SL</th><th class="r">Đã chờ</th></tr>${w.slice(0, 12).map(o => `<tr><td class="mono">${esc(o.sn)}${o.pf === 'tiktok' ? ' <span class="pill">TikTok</span>' : ''}</td><td>${esc(o.s)}</td><td class="r">${o.q}</td><td class="r ${o.h > 24 ? 'neg' : ''}"><b>${o.h < 1 ? '<1h' : Math.round(o.h) + 'h'}</b></td></tr>`).join('')}</table></div>`);
+}
+/* ---------- daily BOD report: one copyable text for Global, Local, Nikon ---------- */
+function bodText() {
+  const G = S.G, L = S.L, N = S.N, y = E.isoAdd(E.todayVN(), -1), dl = d => d.slice(8, 10) + '/' + d.slice(5, 7), out = [`BÁO CÁO B2C · ${dl(y)}/${y.slice(0, 4)}`];
+  if (G) { const d = G.period(y, y), m = G.mtd; out.push('', 'GLOBAL · Wayfair + Amazon (USD)', `• Hôm qua: ${d.units} units · Revenue ${usd(d.rev)} (Wayfair ${d.wfUnits} · Amazon ${d.amzUnits})`, `• MTD: Revenue ${usd(m.rev)}${G.tgt.rev ? ' / KPI ' + usd(G.tgt.rev) + ' (' + pct(m.rev / G.tgt.rev) + ', tiến độ ' + pct(m.rev / G.pace) + ')' : ''} · ${m.units} units · Profit ${usd(m.profit)}`, `• Dự phóng tháng: ${usd(G.proj)}`);
+    for (const b of G.inbound || []) out.push(`• ${b.po}: ${b.units} units, ETA ${b.eta ? dl(b.eta) : '–'}${b.next ? ' · mốc tiếp: ' + b.next[0] : ''}${b.rows.some(r => r.gap) ? ' · ' + b.rows.filter(r => r.gap).length + ' SKU đứt hàng trước khi về' : ''}`);
+    if ((G.mcf || []).length) out.push(`• Amazon: ${G.mcf.length} đơn chờ ship Multichannel`); }
+  if (L) { const d = L.period(y, y), m = L.mtd; out.push('', 'LOCAL · Shopee kệ 3 tầng (VND)', `• Hôm qua: ${d.units} kệ · NMV ${vnd(d.nmv)}`, `• MTD: ${m.units}${L.tgtUnits ? ' / ' + L.tgtUnits + ' kệ (' + pct(m.units / L.tgtUnits) + ', tiến độ ' + pct(m.units / Math.max(1, L.paceUnits)) + ')' : ' kệ'} · NMV ${vnd(m.nmv)} · Xanh ${m.colors.g} / Trắng ${m.colors.w}`, `• Luỹ kế từ ${L.plan.start}: ${L.soldSince} / ${Math.round(L.planCum)} kệ theo kế hoạch`); }
+  if (N) { const d = N.period(y, y), m = N.mtd; out.push('', 'NIKON · Shopee + TikTok (VND)', `• Hôm qua: ${d.orders} đơn · NMV ${vnd(d.nmv)}`, `• MTD: NMV ${vnd(m.nmv)} · ${m.orders} đơn${m.tiktok.orders ? ' (TikTok ' + m.tiktok.orders + ' đơn · ' + vnd(m.tiktok.nmv) + ')' : ''}`); }
+  const p0 = S.issues.filter(i => i.effSev === 'P0' && i.kind === 'issue');
+  if (p0.length) { out.push('', `VẤN ĐỀ CẦN XỬ LÝ (${p0.length} P0)`); p0.slice(0, 5).forEach(i => out.push('• ' + i.title)); }
+  return out.join('\n');
+}
+function bodModal() {
+  const t = bodText();
+  modal(`<h3>Báo cáo BOD hôm qua</h3><p class="sub">Số liệu ngày hôm qua và luỹ kế tháng của cả 3 mảng · copy để gửi Zalo / email</p><textarea id="bodT" rows="18" style="width:100%;font:13px/1.5 ui-monospace,Menlo,monospace">${esc(t)}</textarea><div class="foot"><button class="btn ghost" data-close>Đóng</button><button class="btn pri" id="bodC">Copy</button></div>`, m => { m.querySelector('#bodC').onclick = () => copy(m.querySelector('#bodT').value); });
+}
+
 function viewGlobal() {
   const G = S.G;
   if (!G) return `<div class="page-head"><div><h1>Global · Wayfair / Amazon</h1></div></div><section class="card glass"><div class="empty2">${esc(S.src.gErr || 'Chưa có dữ liệu Lignarc')}</div></section>`;
@@ -285,7 +332,7 @@ function viewGlobal() {
   const col = G.breakdown(E.isoAdd(G.today, -89), G.today, 'col').map(x => ({ l: x.k, v: x.rev }));
   const sku = G.breakdown(E.isoAdd(G.today, -89), G.today, 'sku');
   const kRows = G.months.filter(x => x.m >= first);
-  return `<div class="page-head"><div><h1>Global · Wayfair / Amazon</h1><p>KPI theo sheet Cashflow 26+27 · USD · cập nhật ${S.G.updatedAt ? dt(S.G.updatedAt) : '–'} · phụ trách ${esc(OWN.trang.name)}</p></div><div class="fresh"><a class="btn ghost" href="${CFG.DASH_GLOBAL}" target="_blank" rel="noopener">Mở dash Lignarc ↗</a></div></div>
+  return `<div class="page-head"><div><h1>Global · Wayfair / Amazon</h1><p>KPI theo sheet Cashflow 26+27 · USD · cập nhật ${S.G.updatedAt ? dt(S.G.updatedAt) : '–'} · Wayfair: ${esc(OWN.trang.name)} · Amazon: ${esc(OWN.manager ? OWN.manager.name : 'quản lý')}</p>${quick(CFG.DASH_GLOBAL, [['summary', 'BOD Summary'], ['proj2', 'Projection lô 2'], ['fba', 'FBA plan'], ['inventory', 'Inventory'], ['ads', 'Ads'], ['quality', 'Quality']])}</div><div class="fresh"><a class="btn ghost" href="${CFG.DASH_GLOBAL}" target="_blank" rel="noopener">Mở dash Lignarc ↗</a></div></div>
   <section class="hero card glass">${ring(t.rev ? m.rev / t.rev : 0, 'target ' + mLab(ym), behind ? 'var(--s2)' : 'var(--s4)')}
     <div><h2>Revenue ${mLab(ym)} · tháng đến hôm nay so với KPI</h2><div class="big">${usd(m.rev)} <span class="of">/ ${usd(t.rev)}</span></div>
     <div class="line">Ngày ${G.dNow}/${G.dIn}: tiến độ cần ${usd(G.pace)} · <b style="color:${behind ? 'var(--crit-ink)' : 'var(--good-ink)'}">${behind ? 'thiếu' : 'vượt'} ${usd(Math.abs(m.rev - G.pace))}</b> · dự phóng cả tháng ${usd(G.proj)} · cần ${usd(Math.max(0, (t.rev - m.rev) / Math.max(1, G.dIn - G.dNow + 1)))}/ngày còn lại</div>
@@ -294,8 +341,16 @@ function viewGlobal() {
     ${kpi('Promotion (MTD)', usd(m.promo), `KPI ${usd(promoT)} ${vs(m.promo, promoT * G.dNow / G.dIn, true)}`, 'Revenue − NMV. So với KPI theo tiến độ ngày')}
     ${kpi('Ads spend (MTD)', usd(m.ads), `KPI ${usd(adsT)} ${vs(m.ads, adsT * G.dNow / G.dIn, true)}`, 'Wayfair Ads + Amazon Ads')}
     ${kpi('TACoS · ROAS 30 ngày', pct(G.l30.tacos, 1), `ROAS ${G.l30.roas ? G.l30.roas.toFixed(2) : '–'} · ACoS ${pct(G.l30.acos, 1)}`)}
-    ${kpi('Returns + Incidents (MTD)', usd(m.returns + m.incidents), `Incident rate ${pct(G.incStats.incidentRate)} · BRR ${pct(G.incStats.brr)}`)}
+    ${kpi('Returns + Incidents (MTD)', usd(m.returns + m.incidents), `Incident rate ${pct(G.incStats.incidentRate)} · BRR ${pct(G.incStats.brr)}${m.amzRefund ? ' · Amazon refund ' + usd(m.amzRefund) : ''}`)}
   </div>
+  <div class="grid g-kpi">
+    ${kpi('Wayfair (MTD)', usd(m.wfRev), `${m.wfUnits} units · ${pct(m.rev ? m.wfRev / m.rev : null)} Revenue`)}
+    ${kpi('Amazon (MTD)', usd(m.amzRev), `${m.amzUnits} units · NMV ${usd(m.amzNet)}`)}
+    ${kpi('Phí Amazon thực tế', pct(G.amzFeeRate, 1), G.amzFeeExact ? `từ ${G.amzFeeExact} đơn Amazon đã quyết toán (Finances)` : 'chưa có quyết toán · dùng 15%', 'Referral fee + thuế phí, tính trên net sales, theo SP-API Finances')}
+    ${kpi('Chờ ship Multichannel', `<span style="color:${(G.mcf || []).some(x => x.h != null && x.h < 24) ? 'var(--crit-ink)' : 'inherit'}">${(G.mcf || []).length}</span>`, (G.mcf || []).length ? 'đơn gấp nhất còn ' + Math.round(G.mcf[0].h || 0) + 'h' : 'không có đơn chờ')}
+  </div>
+  ${mcfCard(G)}
+  ${inboundCard(G)}
   <div class="grid g-21">
     ${card('Revenue so với KPI theo tháng', 'Cột: thực tế · gạch: KPI Cashflow 26+27', vbars(months.map(x => ({ l: mLab(x.m), a: x.act.rev, t: x.tgt, future: x.m > ym })), usd))}
     ${card('Doanh thu theo collection', '90 ngày gần nhất', hbars(col, usd, 6))}
@@ -320,21 +375,23 @@ function viewLocal() {
   const d30 = L.daily(E.isoAdd(L.today, -29), L.today);
   const src = { fs: 0, other: 0 }; L.orders.filter(o => !o.cx && o.date > E.isoAdd(L.today, -30)).forEach(o => { if (o.fs) src.fs += o.v; else src.other += o.v; });
   const r30 = L.reviews.filter(r => r.date > E.isoAdd(L.today, -30)), avg = r30.length ? r30.reduce((s, r) => s + r.star, 0) / r30.length : null;
-  return `<div class="page-head"><div><h1>Local · Shopee kệ 3 tầng</h1><p>Kế hoạch 2.700 kệ (T11/2026 → T5/2027) · VND · cập nhật ${L.updatedAt ? dt(L.updatedAt) : '–'} · phụ trách ${esc(OWN.phu.name)}</p></div><div class="fresh"><a class="btn ghost" href="${CFG.DASH_LOCAL}" target="_blank" rel="noopener">Mở dash Kệ 3 tầng ↗</a></div></div>
+  return `<div class="page-head"><div><h1>Local · Shopee kệ 3 tầng</h1><p>Kế hoạch ${P.units.reduce((a, b) => a + b, 0).toLocaleString('vi-VN')} kệ (${mLab(P.months[0])} → ${mLab(P.months[P.months.length - 1])})${P.src === 'projection' ? ' theo Projection plan · ' + esc(P.scen || '') : ''} · VND · cập nhật ${L.updatedAt ? dt(L.updatedAt) : '–'} · phụ trách ${esc(OWN.phu.name)}</p>${quick(CFG.DASH_LOCAL, [['plan', 'Projection plan'], ['kho', 'Kho · bàn giao ĐVVC'], ['ketoan', 'Kế toán · giao thành công']])}</div><div class="fresh"><a class="btn ghost" href="${CFG.DASH_LOCAL}" target="_blank" rel="noopener">Mở dash Kệ 3 tầng ↗</a></div></div>
   <section class="hero card glass">${ring(tu ? m.units / tu : 0, 'kế hoạch ' + mLab(ym), behind ? 'var(--s2)' : 'var(--s4)')}
     <div><h2>Kệ bán ${mLab(ym)} · tháng đến hôm nay so với kế hoạch</h2><div class="big">${m.units} <span class="of">/ ${tu || '–'} kệ</span></div>
     <div class="line">Ngày ${L.dNow}/${L.dIn}: tiến độ cần ${Math.round(L.paceUnits)} kệ · <b style="color:${behind ? 'var(--crit-ink)' : 'var(--good-ink)'}">${behind ? 'thiếu' : 'vượt'} ${Math.abs(Math.round(m.units - L.paceUnits))} kệ</b> · dự phóng ${Math.round(L.projUnits)} kệ · cần ${Math.max(0, Math.ceil((tu - m.units) / Math.max(1, L.dIn - L.dNow + 1)))} kệ/ngày còn lại</div>
     <div class="hero-stats"><div><b>${vndS(m.nmv)}₫</b><span>NMV tháng</span></div><div><b>${vnd(L.l30.unitNet)}</b><span>Thực thu/kệ · KH ${vnd(P.netPerUnit)}</span></div><div><b>${vndS(profit)}₫ / ${vndS(planProfit)}₫</b><span>Profit (chưa COGS) / KH</span></div><div><b>${L.soldSince} / ${Math.round(L.planCum)}</b><span>Luỹ kế từ T11 / KH</span></div><div><b>${L.whStock}</b><span>Tồn kho Suối Nghệ (ước)</span></div></div></div></section>
-  <div class="grid g-kpi">
+  <div class="grid g-kpi k5">
     ${kpi('Giá bán TB / kệ (30N)', vnd(L.l30.asp), `giá sàn ${vnd(P.floorPrice)} · niêm yết ${vnd(P.listPrice)}`)}
     ${kpi('Phí sàn (30N)', pct(L.l30.take, 1), `KH ~36% Net GMV · voucher shop ${vndS(L.l30.sh)}₫`)}
-    ${kpi('Hủy · Trả hàng (30N)', `${pct(L.l30.cxRate)} · ${pct(L.l30.retRate)}`, `${L.l30.cx} đơn hủy / ${L.l30.all} đơn`)}
+    ${kpi('Boom · hoàn về (30N)', pct(L.l30.backRate, 1), `${L.l30.boomN} boom · ${L.l30.backN - L.l30.boomN} hủy khi đang giao / ${L.l30.sentN} đơn đã gửi`, 'Boom = giao thất bại, Shopee tự hủy (mã 202). Hàng hoàn về tốn phí ship 2 chiều')}
+    ${kpi('Hủy · Hoàn tiền (30N)', `${pct(L.l30.cxRate)} · ${L.l30.refundN} đơn`, `${L.l30.cx} đơn hủy / ${L.l30.all} · hoàn ${vndS(L.l30.refundV)}₫ (đã trừ khỏi NMV)`)}
     ${kpi('Ads Shopee (30N)', vndS(L.l30.adCost) + '₫', `${pct(L.l30.nmv ? L.l30.adCost / L.l30.nmv : null, 1)} NMV (KH 4%) · ROAS ${L.l30.roas ? L.l30.roas.toFixed(1) : '–'}`)}
   </div>
   <div class="grid g-21">
     ${card('Kệ bán so với kế hoạch theo tháng', 'Cột: thực tế · gạch: kế hoạch', vbars(L.months.map(x => ({ l: mLab(x.m), a: x.act.units, t: x.tgt, future: x.m > ym })), v => Math.round(v) + ' kệ'))}
     ${card('Nguồn doanh thu 30 ngày', 'Flash Sale so với giá thường', hbars([{ l: 'Flash Sale', v: src.fs }, { l: 'Giá KM / khác', v: src.other }], v => vndS(v) + '₫', 4, 'var(--s4)') + `<p class="sub" style="margin-top:12px">Rating 30 ngày: <b>${avg ? avg.toFixed(2) + '★' : '–'}</b> (${r30.length} đánh giá) · Tồn Shopee ${L.shopStock} kệ${L.coverDays ? ' ≈ ' + L.coverDays.toFixed(0) + ' ngày bán' : ''}</p>`)}
   </div>
+  <div class="grid g-2">${colorCard(L)}${waitCard(L) || card('Đơn chờ bàn giao ĐVVC', '', '<div class="empty2">Không có đơn chờ bàn giao 🎉</div>')}</div>
   ${card('Kệ bán theo ngày', '30 ngày gần nhất', dbars(d30, 'units', v => v + ' kệ', 'var(--s4)') + `<div class="legend2" style="margin-top:22px"><span>Tổng 30 ngày ${L.l30.units} kệ · ${L.l30.orders} đơn · NMV ${vndS(L.l30.nmv)}₫</span></div>`)}
   ${card('P&L tháng này so với bảng target', 'Kế hoạch phân bổ theo số ngày đã qua · chưa gồm COGS', `<div class="tw"><table class="t"><tr><th>Hạng mục</th><th class="r">Thực tế MTD</th><th class="r">Kế hoạch tới hôm nay</th><th class="r">Kế hoạch cả tháng</th></tr>
     ${(() => { const k = L.dNow / L.dIn, pn = planNet, rows = [['Sản lượng (kệ)', m.units, tu * k, tu, v => Math.round(v)], ['Net GMV / NMV', m.nmv, pn * k, pn, vnd], ['Phí sàn', m.fee, pn * 0.3598 * k, pn * 0.3598, vnd], ['Quảng cáo', m.adCost, pn * 0.04 * k, pn * 0.04, vnd], ['Doanh thu thuần thực về', netRev, pn * 0.6002 * k, pn * 0.6002, vnd], ['Thuê kho Suối Nghệ', rent, P.rent * k, P.rent, vnd], ['Profit (chưa COGS)', profit, (pn * 0.6002 * 0.97 - P.rent) * k, pn * 0.6002 * 0.97 - P.rent, vnd], ['Thực thu / kệ', L.mtd.unitNet, P.netPerUnit, P.netPerUnit, vnd]]; return rows.map(([l, a, b, c, f]) => `<tr><td><b>${l}</b></td><td class="r"><b>${f(a)}</b></td><td class="r">${f(b)}</td><td class="r sub">${f(c)}</td></tr>`).join(''); })()}</table></div>`)}
@@ -342,12 +399,12 @@ function viewLocal() {
 }
 function viewNikon() {
   const N = S.N;
-  if (!N) return `<div class="page-head"><div><h1>Nikon Việt Nam · Shopee</h1></div></div><section class="card glass"><div class="empty2">${esc(S.src.nErr || 'Chưa kết nối dữ liệu Nikon — quản lý vào Cài đặt › Kết nối dữ liệu nguồn (tài khoản dash Local).')}</div></section>`;
+  if (!N) return `<div class="page-head"><div><h1>Nikon Việt Nam · Shopee + TikTok</h1></div></div><section class="card glass"><div class="empty2">${esc(S.src.nErr || 'Chưa kết nối dữ liệu Nikon — quản lý vào Cài đặt › Kết nối dữ liệu nguồn (tài khoản dash Local).')}</div></section>`;
   const m = N.mtd, pm = N.period(E.isoAdd(N.ym + '-01', -1).slice(0, 7) + '-01', E.isoAdd(N.ym + '-01', -1)), pmToDay = N.period(E.isoAdd(N.ym + '-01', -1).slice(0, 7) + '-01', E.isoAdd(N.ym + '-01', -1).slice(0, 7) + '-' + String(Math.min(N.dNow, 28)).padStart(2, '0'));
   const d30 = N.daily(E.isoAdd(N.today, -29), N.today), proj = N.dNow ? m.nmv / N.dNow * N.dIn : 0;
   const prods = {}; N.orders.filter(o => !o.cx && o.date > E.isoAdd(N.today, -30)).forEach(o => { const k = o.sku || o.m || 'Khác'; (prods[k] = prods[k] || { l: k, v: 0 }).v += o.v; });
   const r30 = N.reviews.filter(r => r.date > E.isoAdd(N.today, -30)), avg = r30.length ? r30.reduce((a, r) => a + r.star, 0) / r30.length : null;
-  return `<div class="page-head"><div><h1>Nikon Việt Nam · Shopee</h1><p>VND · cập nhật ${N.updatedAt ? dt(N.updatedAt) : '–'} · so với cùng kỳ tháng trước</p></div><div class="fresh"><a class="btn ghost" href="${CFG.DASH_LOCAL}" target="_blank" rel="noopener">Mở dash Local ↗</a></div></div>
+  return `<div class="page-head"><div><h1>Nikon Việt Nam · Shopee + TikTok</h1><p>VND · cập nhật ${N.updatedAt ? dt(N.updatedAt) : '–'} · so với cùng kỳ tháng trước</p></div><div class="fresh"><a class="btn ghost" href="${CFG.DASH_LOCAL}" target="_blank" rel="noopener">Mở dash Local ↗</a></div></div>
   <section class="hero card glass">${ring(pm.nmv ? proj / pm.nmv : 0, 'dự phóng / T trước', proj >= pm.nmv ? 'var(--s4)' : 'var(--s2)')}
     <div><h2>NMV ${mLab(N.ym)} · tháng đến hôm nay</h2><div class="big">${vndS(m.nmv)}₫ <span class="of">· cùng kỳ T trước ${vndS(pmToDay.nmv)}₫</span></div>
     <div class="line">Dự phóng cả tháng ${vndS(proj)}₫ so với tháng trước ${vndS(pm.nmv)}₫ ${delta(proj, pm.nmv)}</div>
@@ -355,11 +412,12 @@ function viewNikon() {
   <div class="grid g-kpi">
     ${kpi('NMV 30 ngày', vndS(N.l30.nmv) + '₫', delta(N.l30.nmv, N.p30.nmv) + ' so với 30 ngày trước')}
     ${kpi('Thực nhận 30 ngày', vndS(N.l30.net) + '₫', 'sau phí sàn, voucher, ads tiền nạp')}
-    ${kpi('Hủy · Trả hàng (30N)', `${pct(N.l30.cxRate)} · ${pct(N.l30.retRate)}`, `${N.l30.cx} đơn hủy / ${N.l30.all} đơn`)}
+    ${kpi('Hủy · Boom (30N)', `${pct(N.l30.cxRate)} · ${pct(N.l30.boomRate)}`, `${N.l30.cx} đơn hủy / ${N.l30.all} · ${N.l30.boomN} boom · hoàn tiền ${N.l30.refundN} đơn`)}
     ${kpi('Ads (30N)', vndS(N.l30.adCost) + '₫', `ROAS ${N.l30.roas ? N.l30.roas.toFixed(1) : '–'} · FS ${pct(N.l30.fsShare)} NMV`)}
   </div>
   <div class="grid g-21">${card('NMV theo ngày', '30 ngày gần nhất', dbars(d30, 'nmv', v => vndS(v) + '₫', '#d9a400') + `<div class="legend2" style="margin-top:22px"><span>Tổng 30 ngày ${vndS(N.l30.nmv)}₫ · ${N.l30.orders} đơn</span></div>`)}
     ${card('Top sản phẩm 30 ngày', 'theo NMV (SKU trên đơn)', hbars(Object.values(prods).sort((a, b) => b.v - a.v), v => vndS(v) + '₫', 8, '#d9a400'))}</div>
+  <div class="grid g-2">${card('Shopee và TikTok Shop', '30 ngày · đơn không hủy', hbars([{ l: 'Shopee', v: N.l30.shopee.nmv }, { l: 'TikTok Shop', v: N.l30.tiktok.nmv }], v => vndS(v) + '₫', 2, '#d9a400') + `<p class="sub" style="margin-top:12px">Shopee ${N.l30.shopee.orders} đơn · TikTok ${N.l30.tiktok.orders} đơn${N.l30.nmv ? ' · TikTok chiếm ' + pct(N.l30.tiktok.nmv / N.l30.nmv) + ' NMV' : ''}</p>`)}${waitCard(N) || card('Đơn chờ bàn giao ĐVVC', '', '<div class="empty2">Không có đơn chờ bàn giao 🎉</div>')}</div>
   ${issueMini('nikon')}`;
 }
 function issueMini(ch) {
@@ -473,7 +531,7 @@ function msgModal(title, text, cb) {
 function bindView() {
   const V = $('#view');
   V.onclick = async e => {
-    const b = e.target.closest('button,[data-goto]'); if (!b) return; const d = b.dataset;
+    const b = e.target.closest('button,[data-goto]'); if (!b) return; const d = b.dataset; if (b.id === 'bodBtn') return bodModal();
     if (d.goto) { S.tab = d.goto; render(); scrollTo({ top: 0 }); return; }
     if (d.seg !== undefined) return;
     if (b.closest('[data-seg]')) { S.f[b.closest('[data-seg]').dataset.seg] = d.v; render(); return; }

@@ -570,7 +570,7 @@ window.CCPB = {
 "trigger": "listing.clicks 14d >= 200 AND listing CTR >= 0.5% AND orders/clicks < 1%"
 },
 "L-PACE": {
-"why": "2.700 kệ phải bán hết trước 6/2027; mỗi tháng hụt là thêm tiền thuê kho Suối Nghệ.",
+"why": "Tồn kệ phải bán hết theo Projection plan; mỗi tháng hụt là thêm tiền thuê kho Suối Nghệ.",
 "steps": [
 "Kiểm tra lịch flash sale, voucher và ads 7 ngày tới trên Seller Centre",
 "Đăng ký thêm slot Flash Sale của Shop và tăng ngân sách Shopee Ads",
@@ -580,7 +580,7 @@ window.CCPB = {
 "trigger": "dayOfMonth >= 5 AND 75% <= local.mtd.units / (planUnits[tháng] × dayOfMonth / daysInMonth) < 90%"
 },
 "L-NET-UNIT-LOW": {
-"why": "Thực nhận dưới 189.051₫/kệ làm kế hoạch dòng tiền 2.700 kệ không đạt.",
+"why": "Thực nhận dưới 189.051₫/kệ làm kế hoạch dòng tiền kệ 3 tầng không đạt.",
 "steps": [
 "Bóc tách chi phí 7d: phí cố định, dịch vụ, giao dịch, voucher shop, PiShip, Affiliate so với kế hoạch",
 "Chỉ ra khoản vượt và điều chỉnh (giảm giá trị voucher, giảm % hoa hồng Affiliate)",

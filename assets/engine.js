@@ -38,9 +38,21 @@ function modelGlobal(D, opt = {}) {
   }
   for (const r of (D.amz && D.amz.orders) || []) { const qty = +r[5] || 0, price = +r[6] || 0; lines.push({ ch: 'amz', po: r[0], date: r[1], status: r[2], ok: OK_STATUS(r[2]), part: r[3], qty, price, base: price, tt: false }); }
   lines.sort((a, b) => String(a.ts || a.date + 'T12').localeCompare(String(b.ts || b.date + 'T12')));
+  // Amazon money from SP-API Finances (exact per order when Amazon has charged it), same rules as the Lignarc dashboard
+  const finKey = t => t[4] ? `${t[2]}|${t[4]}|${t[8]}|${JSON.stringify(t[9])}` : t[0];
+  const finMap = new Map(); for (const t of (D.amz && D.amz.fin) || []) { const k = finKey(t), o = finMap.get(k); if (!o || t[1] > o[1]) finMap.set(k, t); }
+  const FIN = [...finMap.values()], finBy = {}, amzRefunds = [];
+  const leaf = (lf, re) => Object.entries(lf || {}).reduce((a, [k, v]) => re.test(k) ? a + (+v || 0) : a, 0);
+  for (const t of FIN) {
+    const lf = t[9] || {};
+    if (t[2] === 'Shipment' && t[4]) { const o = finBy[t[4]] = finBy[t[4]] || { principal: 0, ship: 0, promo: 0, fee: 0 }; o.principal += leaf(lf, /^ProductCharges\/.*Principal/); o.ship += leaf(lf, /^ProductCharges\/.*Shipping/); o.promo -= leaf(lf, /^PromoRebates\//); o.fee -= leaf(lf, /^AmazonFees\/[^/]+\/(Base|Tax)$/); o.fee -= leaf(lf, /^AmazonFees\/[^/]+\/Promo$/); }
+    else if (t[2] === 'Refund' && t[4]) amzRefunds.push({ date: String(t[1]).slice(0, 10), order: t[4], sku: t[5] || '', qty: t[6] || 0, amount: -(+t[7] || 0) });
+  }
+  const finOrders = Object.values(finBy).filter(o => o.principal > 0);
+  const amzFeeRate = finOrders.length ? sum(finOrders, o => o.fee) / Math.max(1, sum(finOrders, o => o.principal + o.ship - o.promo)) : A.amazonFee;
   const pieces = [];
   const mk = (l, q, ly) => { const wf = l.ch === 'wf', rev = l.tt ? 0 : l.base * q, paid = l.price * q, net = l.tt ? (A.ttReimburseDDA ? paid * A.dda : 0) : paid;
-    return { ...l, qty: q, layer: ly.po, rev, net, promo: l.tt ? 0 : rev - net, cogs: ly.cogs * q, dda: wf && !l.tt ? paid * A.dda : 0, cg: wf ? cgFee(l.part) * q : 0, amzFee: wf ? 0 : net * A.amazonFee }; };
+    return { ...l, qty: q, layer: ly.po, rev, net, promo: l.tt ? 0 : rev - net, cogs: ly.cogs * q, dda: wf && !l.tt ? paid * A.dda : 0, cg: wf ? cgFee(l.part) * q : 0, amzFee: wf ? 0 : (finBy[l.po] && l.qty ? finBy[l.po].fee * q / l.qty : net * amzFeeRate) }; };
   for (const l of lines) {
     if (!l.ok) continue;
     let q = l.qty; const L = layers[l.part] || [];
@@ -54,8 +66,10 @@ function modelGlobal(D, opt = {}) {
     const ps = pieces.filter(x => x.date >= f && x.date <= t), o = { units: 0, rev: 0, net: 0, promo: 0, cogs: 0, dda: 0, cg: 0, amzFee: 0, ttUnits: 0, ttCost: 0 }, orders = new Set();
     for (const x of ps) { if (x.tt) { o.ttUnits += x.qty; o.ttCost += x.cogs + x.cg - x.net; continue; } o.units += x.qty; o.rev += x.rev; o.net += x.net; o.promo += x.promo; o.cogs += x.cogs; o.dda += x.dda; o.cg += x.cg; o.amzFee += x.amzFee; orders.add(x.po); }
     o.orders = orders.size; o.platform = o.dda + o.cg + o.amzFee;
+    const az = ps.filter(x => x.ch === 'amz' && !x.tt); o.amzUnits = sum(az, x => x.qty); o.amzRev = sum(az, x => x.rev); o.amzNet = sum(az, x => x.net); o.amzFee = sum(az, x => x.amzFee); o.wfUnits = o.units - o.amzUnits; o.wfRev = o.rev - o.amzRev;
     const dd = deds.filter(d => d.date >= f && d.date <= t);
-    o.returns = sum(dd.filter(d => d.type === 'Return'), d => d.amount); o.incidents = sum(dd.filter(d => d.type !== 'Return'), d => d.amount);
+    o.amzRefund = sum(amzRefunds.filter(r => r.date >= f && r.date <= t), r => r.amount);
+    o.returns = sum(dd.filter(d => d.type === 'Return'), d => d.amount) + o.amzRefund; o.incidents = sum(dd.filter(d => d.type !== 'Return'), d => d.amount);
     o.ads = sum(adDaily.filter(r => r[1] >= f && r[1] <= t), r => r[4]) + sum(amzAd.filter(r => r[0] >= f && r[0] <= t), r => r[3]);
     o.adSales = sum(adDaily.filter(r => r[1] >= f && r[1] <= t), r => r[6]) + sum(amzAd.filter(r => r[0] >= f && r[0] <= t), r => r[4]);
     o.mkt = o.promo + o.ads; o.mktPct = o.rev ? o.mkt / o.rev : null;
@@ -74,7 +88,21 @@ function modelGlobal(D, opt = {}) {
   const inv = (W.inv || []).map(r => { const v = (sold30[r[0]] || 0) / 30; return { part: r[0], name: (P[r[0]] || {}).name || r[0], col: (P[r[0]] || {}).col || '', onHand: r[2] || 0, avail: r[3] || 0, sold30: sold30[r[0]] || 0, sold14: sold14[r[0]] || 0, coverDays: v ? (r[2] || 0) / v : null, lastSale: lastSale[r[0]] || null, unitCost: lastCost(r[0]).cogs || 0 }; });
   // 90-day free storage clock per received PO, with units still on hand from that PO (FIFO layers)
   const storage = pos.filter(p => p.recv).map(p => { const end = isoAdd(p.recv, 90), left = isoDiff(today, end); const units = sum(Object.values(layers).flat().filter(l => l.po === p.id), l => l.left); return { po: p.id, recv: p.recv, end, daysLeft: left, units }; });
-  const inbound = pos.filter(p => !p.recv).map(p => ({ po: p.id, eta: p.inb && p.inb.eta || null, status: p.inb && p.inb.status || '' }));
+  // shipments on the water: milestones from Partner Home, per-SKU stock-out before arrival (FIFO stock is never sold from in-transit layers)
+  const availOf = {}; for (const r of W.inv || []) availOf[r[0]] = +r[3] || 0;
+  const v30 = {}; for (const x of pieces) if (x.date > isoAdd(today, -30)) v30[x.part] = (v30[x.part] || 0) + x.qty / 30;
+  const inbound = pos.filter(p => !p.recv).map(p => {
+    const eta = p.eta || (p.inb && p.inb.eta ? String(p.inb.eta).slice(0, 10) : null), days = eta ? isoDiff(today, eta) : null, tr = p.track || [];
+    const done = tr.filter(x => x[1] <= today || x[2]).length;
+    const rows = (p.items || []).map(([part, qty, fob, cogs]) => { const av = availOf[part] || 0, v = v30[part] || 0, out = v ? isoAdd(today, Math.floor(av / v)) : null, gap = out && eta && out < eta ? isoDiff(out, eta) : 0;
+      return { part, name: prod(part).name || part, qty, cogs, av, v, out, gap }; });
+    return { po: p.id, eta, days, status: p.inb && p.inb.status || '', container: p.container || '', cbm: p.cbm || null, whs: p.whs || '', track: tr, done, next: tr[done] || null, trackAt: p.trackAt || null,
+      units: sum(rows, r => r.qty), value: sum(rows, r => r.qty * (r.cogs || 0)), cogsEst: !!p.cogsEst, rows };
+  });
+  // Amazon FBM orders still to ship through CastleGate Multichannel (no PII is synced)
+  const mcf = ((D.amz && D.amz.orders) || []).filter(r => r[8] === 'mfn' && /^(Unshipped|PartiallyShipped)$/.test(r[2]) && (+r[5] || 0) > 0)
+    .map(r => ({ id: r[0], date: r[1], part: r[3], qty: +r[5] || 0, price: +r[6] || 0, sb: r[16] || null, db: r[17] || null, svc: r[18] || '', loc: [r[19], r[12], r[20]].filter(Boolean).join(', '), h: r[16] ? (Date.parse(r[16]) - (opt.nowMs || Date.now())) / 36e5 : null }))
+    .sort((a, b) => String(a.sb || '9').localeCompare(String(b.sb || '9')));
   // ads by campaign, last 7 days
   const camps = {}; for (const r of adDaily) if (r[1] > isoAdd(today, -7)) { const c = camps[r[0]] = camps[r[0]] || { id: r[0], name: (W.ads && W.ads.names && W.ads.names[r[0]]) || r[0], spend: 0, clicks: 0, impr: 0, orders: 0, sales: 0 }; c.spend += r[4]; c.clicks += r[3]; c.impr += r[2]; c.orders += r[7]; c.sales += r[6]; }
   const I = D.incidents || { cases: [] }, IS = D.incidentStats || {};
@@ -86,6 +114,7 @@ function modelGlobal(D, opt = {}) {
     pieces30: pieces.filter(x => !x.tt && x.ch === 'wf' && x.date > isoAdd(today, -30)), adDays3: adDaily.length ? sum(adDaily.filter(r => r[1] > isoAdd(today, -3)), r => r[4]) : null,
     daily: (f, t) => { const out = []; for (let d = f; d <= t; d = isoAdd(d, 1)) { const ps = pieces.filter(x => x.date === d && !x.tt); out.push({ d, rev: sum(ps, x => x.rev), net: sum(ps, x => x.net), units: sum(ps, x => x.qty), ads: sum(adDaily.filter(r => r[1] === d), r => r[4]) + sum(amzAd.filter(r => r[0] === d), r => r[3]) }); } return out; },
     breakdown: (f, t, key) => { const m = {}; for (const x of pieces) { if (x.tt || x.date < f || x.date > t) continue; const p = prod(x.part), k = key === 'sku' ? x.part : key === 'color' ? (p.color || '–') : key === 'size' ? (p.size || '–') : (p.col || 'Other'); const o = m[k] = m[k] || { k, name: key === 'sku' ? (p.name || x.part) : k, rev: 0, units: 0, net: 0, gp: 0 }; o.rev += x.rev; o.units += x.qty; o.net += x.net; o.gp += x.net - x.dda - x.cg - x.amzFee - x.cogs; } return Object.values(m).sort((a, b) => b.rev - a.rev); },
+    mcf, amzRefunds, amzFeeRate, amzFeeExact: finOrders.length,
     amzLive: !!((D.amz && D.amz.orders && D.amz.orders.length) || amzAd.length), period };
 }
 
@@ -97,15 +126,38 @@ const LOCAL_PLAN = {
   endStock: [2605, 2305, 1750, 1417, 1017, 537, 0],
   feePct: { fixed: 0.1319, tx: 0.06, vxtra: 0.052, aff: 0.10, ads: 0.04 }, piship: 5052
 };
+// the Projection plan tab of the Local dashboard (data.projection): monthly units by colour, first scenario for white, stock, rent
+function planFromProjection(P, base) {
+  try {
+    const scs = Object.keys((P.white && P.white.scen) || {}), sc = scs[0], n = (P.months || []).length; if (!n) return base;
+    const g = (P.green && P.green.qty || []).map(v => +v || 0), w = sc ? P.white.scen[sc].map(v => +v || 0) : Array(n).fill(0);
+    const units = P.months.map((m, i) => (g[i] || 0) + (w[i] || 0)), stock0 = (+(P.green && P.green.stock) || 0) + (+(P.white && P.white.stock) || 0);
+    let left = stock0; const endStock = units.map(u => (left -= u));
+    const rent = Array.isArray(P.rent) ? P.rent : null, R = P.rates || {};
+    return { ...base, src: 'projection', scen: sc || '', start: P.months[0], months: P.months.slice(), units, endStock, stock0: stock0 || base.stock0, listPrice: +P.list || base.listPrice,
+      rent: rent ? (+rent[Math.max(0, P.months.indexOf(todayVN().slice(0, 7)))] || 0) : base.rent, rentByMonth: rent, colorUnits: { g, w }, priceG: P.green && P.green.price, priceW: P.white && P.white.price,
+      cogsG: P.green && P.green.cogs, cogsW: P.white && P.white.cogs, stockG: P.green && P.green.stock, stockW: P.white && P.white.stock, rates: R };
+  } catch (e) { return base; }
+}
 const NIKON_PLAN = { start: '2026-11', listPrice: 0, floorPrice: 0, netPerUnit: 0, netRate: 0.7, rent: 0, stock0: 0, months: [], units: [], endStock: [], feePct: {}, piship: 0 };
 function modelLocal(d, plan = LOCAL_PLAN, opt = {}) {
   d = d || {}; const now = opt.now || nowSec(), today = vnISO(now);
   const LIST = {}; (d.products || []).forEach(p => { LIST[p[4]] = { list: p[5], promo: p[6], stock: p[7], name: p[2], model: p[3] }; });
-  const orders = (d.orders || []).map(r => {
+  if (plan === LOCAL_PLAN && d.projection) plan = planFromProjection(d.projection, plan);
+  const orders = (d.orders || []).concat(d.ttOrders || []).map(r => {
     const o = { sn: r[0], t: r[1], st: r[2], s: r[3] || '', q: r[4] || 0, v: r[5] || 0, paid: r[6] || 0, m: r[7] || '', p: r[8] || 0, prov: r[9] || '', fx: r[11] || 0, sv: r[12] || 0, pi: r[13] || 0, tx: r[14] || 0, sh: r[15] || 0, inc: r[17], sku: r[18] || '', ret: !!r[19], sb: r[22] || 0, sf: r[23] || 0, ss: r[24] || 0, tp: r[30] || null, td: r[31] || null };
+    Object.assign(o, { car: r[10] || '', tp: r[33] ? (r[30] || null) : null, slot: r[33] || null, af: r[34] || 0, pf: r[35] || 'shopee', estInc: r[36] || null, rf: r[37] || 0, fr: !!r[38], cr: r[39] ?? null, pk: r[40] ?? null, cb: r[41] ?? null, surcharge: r[26] });
     o.date = vnISO(o.t); o.cx = /hủy/i.test(o.s) || o.st === 5;
-    o.cls = o.cx ? 'cx' : /trả hàng|hoàn tiền/i.test(o.s) ? 'cx' : /^Đã giao$|hoàn thành/i.test(o.s) ? 'ok' : /ĐVVC|đang giao|vận chuyển/i.test(o.s) ? 'ship' : 'wait';
-    o.fee = o.fx + o.sv + o.tx + o.pi; o.prodNet = o.v - o.sh - o.fee; return o;
+    // refunds: NMV = price − refunded amount; a full refund means the unit is not sold
+    o.gv = o.v; if (!o.cx && o.rf) { o.v = Math.max(0, o.v - o.rf); if (o.fr) { o.gq = o.q; o.q = 0; } }
+    // boom = Shopee cancels after a failed delivery (code 202); cancelled in transit = buyer cancels after pickup
+    o.boom = o.cx && o.cr === 202; o.cxShip = o.cx && !o.boom && o.pk === 1 && o.cb === 1;
+    o.cls = o.cx ? 'cx' : /trả hàng|hoàn tiền/i.test(o.s) ? 'cx' : /^Đã giao( hàng)?$|đã nhận|hoàn thành|hoàn tất/i.test(o.s) ? 'ok' : /ĐVVC|đang giao|trung chuyển|vận chuyển|^Đã gửi/i.test(o.s) ? 'ship' : 'wait';
+    o.oth = o.surcharge != null ? Math.max(0, Math.round(o.surcharge - (o.fx + o.sv + o.tx + o.pi + o.af))) : 0;
+    if (o.pf === 'shopee' && !o.af && o.oth) { o.af = o.oth; o.oth = 0; }
+    o.fee = o.fx + o.sv + o.tx + o.pi + o.af + o.oth; o.prodNet = o.v - o.sh - o.fee;
+    const cn = (o.m + ' ' + o.sku).toLowerCase(); o.color = /xanh/.test(cn) ? 'g' : /trắng|trang\b|white/.test(cn) ? 'w' : 'o';
+    return o;
   }).sort((a, b) => b.t - a.t);
   const ads = (d.ads || []).map(r => ({ date: vnISO(r[0]), imp: r[1] || 0, clk: r[2] || 0, cost: r[3] || 0, ord: r[4] || 0, gmv: r[5] || 0 }));
   const ledger = (d.ledger || []).map(r => ({ date: vnISO(r[0]), kind: r[1], amt: r[2] || 0 })).sort((a, b) => a.date.localeCompare(b.date) || (a.kind === 'spend') - (b.kind === 'spend'));
@@ -125,12 +177,19 @@ function modelLocal(d, plan = LOCAL_PLAN, opt = {}) {
     const paidTop = sum(ledger.filter(e => e.kind === 'paid' && e.date >= f && e.date <= t), e => e.amt);
     const adCost = sum(ad, a => a.cost), adOrd = sum(ad, a => a.ord), adGmv = sum(ad, a => a.gmv);
     const adPaid = sum(ad, a => a.paid);
-    return { orders: ok.length, all: os.length, cx: os.filter(o => o.cx).length, ret: ok.filter(o => o.ret).length, nmv, units, fee, sh, prodNet, net: nmv - fee - sh - adPaid, adPaid,
+    const sent = os.filter(o => o.cls === 'ship' || o.cls === 'ok' || o.boom || o.cxShip), boomN = os.filter(o => o.boom).length, backN = boomN + os.filter(o => o.cxShip).length;
+    const byPf = pf => { const x = ok.filter(o => o.pf === pf); return { orders: x.length, units: sum(x, o => o.q), nmv: sum(x, o => o.v) }; };
+    const colors = { g: 0, w: 0, o: 0 }; for (const o of ok) colors[o.color] += o.q;
+    return { boomN, backN, sentN: sent.length, boomRate: sent.length ? boomN / sent.length : null, backRate: sent.length ? backN / sent.length : null, boomV: sum(os.filter(o => o.boom), o => o.gv),
+      refundN: ok.filter(o => o.rf > 0).length, refundV: sum(ok, o => o.rf || 0), af: sum(ok, o => o.af), shopee: byPf('shopee'), tiktok: byPf('tiktok'), colors,
+      orders: ok.length, all: os.length, cx: os.filter(o => o.cx).length, ret: ok.filter(o => o.ret).length, nmv, units, fee, sh, prodNet, net: nmv - fee - sh - adPaid, adPaid,
       unitNet: units ? prodNet / units : 0, asp: units ? nmv / units : 0, take: nmv ? fee / nmv : null, cxRate: os.length ? os.filter(o => o.cx).length / os.length : null, retRate: ok.length ? ok.filter(o => o.ret).length / ok.length : null,
       fsShare: nmv ? sum(ok.filter(o => o.fs), o => o.v) / nmv : null, adCost, adOrd, adGmv, roas: adCost ? adGmv / adCost : null, paidTop };
   }
   const ym = today.slice(0, 7), dIn = daysIn(ym), dNow = +today.slice(8, 10), mi = plan.months.indexOf(ym);
   const tgtUnits = mi >= 0 ? plan.units[mi] : 0, mtd = period(ym + '-01', today);
+  const tgtColor = plan.colorUnits && mi >= 0 ? { g: plan.colorUnits.g[mi] || 0, w: plan.colorUnits.w[mi] || 0 } : null;
+  const waiting = orders.filter(o => o.cls === 'wait').map(o => ({ sn: o.sn, t: o.t, h: (now - o.t) / 3600, q: o.q, v: o.v, s: o.s, pf: o.pf, color: o.color })).sort((a, b) => a.t - b.t);
   const months = plan.months.map((m, i) => ({ m, tgt: plan.units[i], tgtNmv: plan.units[i] * plan.floorPrice, act: period(m + '-01', m + '-' + String(daysIn(m)).padStart(2, '0')), endStock: plan.endStock[i] }));
   const soldSince = sum(orders.filter(o => !o.cx && o.date >= plan.start + '-01'), o => o.q);
   // planned cumulative units to date (linear within the current month)
@@ -141,7 +200,7 @@ function modelLocal(d, plan = LOCAL_PLAN, opt = {}) {
     orders, reviews, ads, ledger, fs, vch, disc, products: LIST, period,
     mtd, l7: period(isoAdd(today, -6), today), p7: period(isoAdd(today, -13), isoAdd(today, -7)), l30: period(isoAdd(today, -29), today), p30: period(isoAdd(today, -59), isoAdd(today, -30)),
     daily: (f, t) => { const out = []; for (let x = f; x <= t; x = isoAdd(x, 1)) { const os = orders.filter(o => o.date === x && !o.cx); out.push({ d: x, units: sum(os, o => o.q), nmv: sum(os, o => o.v), orders: os.length, cx: orders.filter(o => o.date === x && o.cx).length, ads: sum(ads.filter(a => a.date === x), a => a.cost) }); } return out; },
-    ym, dIn, dNow, tgtUnits, paceUnits: tgtUnits * dNow / dIn, projUnits: dNow ? mtd.units / dNow * dIn : 0, months,
+    tgtColor, waiting, ym, dIn, dNow, tgtUnits, paceUnits: tgtUnits * dNow / dIn, projUnits: dNow ? mtd.units / dNow * dIn : 0, months,
     soldSince, planCum, whStock: plan.stock0 - soldSince, shopStock: stock, coverDays: u14 ? stock / u14 : null, rentPerUnit: mtd.units ? plan.rent * Math.min(1, dNow / dIn) / mtd.units : null };
 }
 
@@ -213,8 +272,26 @@ function detect(G, L, ctx = {}, N = null) {
     if (G.l7.ads >= 100 && G.l7.roas != null && G.l7.roas < 3) add({ ...o, rule: 'G-ADS-ROAS-LOW', sev: 'P1', title: `ROAS 7 ngày chỉ ${G.l7.roas.toFixed(2)}`, detail: `Chi $${G.l7.ads.toFixed(0)} · ad sales $${G.l7.adSales.toFixed(0)}.`, impactVnd: (G.l7.ads - G.l7.adSales / 3) * fx, steps: ['Rà toàn bộ campaign, tắt campaign ROAS < 1.5', 'Dồn ngân sách cho SKU bán tốt'], closeWhen: 'ROAS 7 ngày ≥ 3' });
     // sales slowdown week over week
     if (G.p7.rev > 300 && G.l7.rev < G.p7.rev * 0.6) add({ ...o, rule: 'G-WOW', sev: 'P1', title: `Doanh thu 7 ngày giảm ${((1 - G.l7.rev / G.p7.rev) * 100).toFixed(0)}% so với tuần trước`, detail: `${usd(G.l7.rev)} vs ${usd(G.p7.rev)}.`, impactVnd: (G.p7.rev - G.l7.rev) * fx, steps: ['Kiểm tra listing bị suppress / hết hàng / mất Buy box', 'Kiểm tra giá có bị Wayfair đổi không', 'Kiểm tra campaign bị dừng'], closeWhen: 'Doanh thu 7 ngày ≥ 60% tuần trước' });
-    if (!G.amzLive) add({ ...o, rule: 'G-AMZ-API-PENDING', sev: 'P3', title: 'Amazon chưa có dữ liệu (SP-API/Ads API đang chờ duyệt)', steps: ['Theo dõi email duyệt SP-API & Ads API', 'Khi duyệt: nhập secrets vào GitHub'], closeWhen: 'Có dữ liệu Amazon trong dash' });
+    if (!G.amzLive) add({ ...o, owner: 'manager', rule: 'G-AMZ-API-PENDING', sev: 'P3', title: 'Amazon chưa có dữ liệu (SP-API/Ads API đang chờ duyệt)', steps: ['Theo dõi email duyệt SP-API & Ads API', 'Khi duyệt: nhập secrets vào GitHub'], closeWhen: 'Có dữ liệu Amazon trong dash' });
     if (G.tt30.orders) add({ ...o, rule: 'G-TT-FOLLOW', sev: 'P3', title: `${G.tt30.orders} đơn Tried & True 30 ngày · chi phí $${G.tt30.cost.toFixed(0)}`, steps: ['Theo dõi review nhận được từ T&T', 'Báo cáo review rating sau 30 ngày'], closeWhen: 'evidence: link review T&T' });
+    // Amazon FBM → CastleGate Multichannel: every unshipped order must get its outbound before ship-by (late shipment hurts the Seller account)
+    for (const x of G.mcf || []) {
+      const h = x.h, sev = h == null ? 'P1' : h < 24 ? 'P0' : h < 48 ? 'P1' : 'P2';
+      const sbTxt = x.sb ? new Date(x.sb).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '–';
+      add({ ...o, owner: 'manager', rule: 'G-AMZ-MCF', subject: x.id, sev, title: `Đơn Amazon ${x.id} chưa ship · ${x.part} × ${x.qty} · ship trước ${sbTxt}${h != null && h < 0 ? ' (đã trễ)' : ''}`,
+        detail: `${x.svc || 'Standard'} · giao đến ${x.loc || '–'} · deliver-by ${x.db ? new Date(x.db).toLocaleDateString('vi-VN') : '–'}`, impactVnd: x.price * x.qty * fx,
+        steps: ['Mở đơn trong Seller Central, copy tên, địa chỉ, SĐT', 'Partner Home › CastleGate Multichannel: tạo outbound cùng SKU, số lượng, dịch vụ', 'Dán tracking vào Seller Central và xác nhận đã ship'], closeWhen: 'Đơn không còn ở trạng thái Unshipped' });
+    }
+    const rf14 = (G.amzRefunds || []).filter(r => r.date > isoAdd(G.today, -14));
+    for (const r of rf14) add({ ...o, owner: 'manager', rule: 'G-AMZ-REFUND', subject: r.order + '|' + r.sku, sev: 'P2', title: `Amazon hoàn tiền ${usd(r.amount)} · đơn ${r.order}${r.sku ? ' · ' + r.sku : ''}`, since: r.date, age: ageFrom(r.date), impactVnd: r.amount * fx,
+      steps: ['Xem lý do hoàn tiền trong Seller Central (Returns / A-to-z)', 'Nếu hàng trả về CastleGate: kiểm tra tình trạng, nhập lại tồn', 'Ghi nhận nguyên nhân để sửa listing / đóng gói'], closeWhen: 'evidence: nguyên nhân và hướng xử lý được ghi nhận' });
+    // shipments on the water: stock-out before arrival, and get ready for the arrival
+    for (const b of G.inbound || []) {
+      for (const r of b.rows) if (r.gap > 0 && r.v > 0) add({ ...o, rule: 'G-INBOUND-GAP', subject: b.po + '|' + r.part, sev: r.gap >= 14 ? 'P1' : 'P2', title: `${r.part} hết hàng ${r.out ? r.out.slice(8, 10) + '/' + r.out.slice(5, 7) : ''} · ${r.gap} ngày trống trước khi ${b.po} về`, detail: `Còn ${r.av} units · bán ${r.v.toFixed(1)}/ngày · lô về ${b.eta || '–'} (+${r.qty})`,
+        impactVnd: r.gap * r.v * (G.l30.units ? G.l30.rev / G.l30.units : 0) * fx, steps: ['Giữ tồn: hạ bid ads SKU này, không giảm giá sâu', 'Ưu tiên bán SKU thay thế cùng collection', 'Theo dõi ETA lô mới hằng tuần trên Partner Home'], closeWhen: 'Lô hàng đã nhập kho hoặc tồn đủ bán tới ngày về' });
+      if (b.days != null && b.days >= 0 && b.days <= 10) add({ ...o, rule: 'G-INBOUND-PREP', subject: b.po, sev: 'P2', kind: 'opportunity', title: `${b.po} về kho CastleGate trong ${b.days} ngày (${b.units} units)`, detail: `Mốc tiếp theo: ${b.next ? b.next[0] + ' · ' + b.next[1] : '–'}`,
+        steps: ['Rà listing các SKU sắp về: ảnh, giá, tồn hiển thị', 'Chuẩn bị promotion và ngân sách ads cho 90 ngày miễn phí lưu kho', 'Gửi kế hoạch bán 30 ngày đầu cho quản lý'], closeWhen: 'evidence: kế hoạch đón lô được quản lý duyệt' });
+    }
     // --- added from the Director playbook ---
     if (!G.tgt.rev) add({ ...o, owner: 'manager', rule: 'X-TARGET-MISSING', subject: 'global', sev: 'P1', title: `Chưa có target Global tháng ${G.ym} trong Cashflow 26+27`, steps: ['Bổ sung target tháng vào sheet Cashflow 26+27', 'Sync lại dash Lignarc'], closeWhen: 'Có target tháng hiện tại' });
     if (G.tgt.profit && G.dNow >= 7) { const pp = G.mtd.profit / G.dNow * G.dIn; if (pp < G.tgt.profit * 0.9) add({ ...o, rule: 'G-PROFIT-PACE', sev: 'P1', title: `Lợi nhuận dự phóng ${usd(pp)} < 90% target ${usd(G.tgt.profit)}`, impactVnd: (G.tgt.profit - pp) * fx, steps: ['Bóc tách chi phí ăn vào lợi nhuận (promotion, ads, deduction)', 'Đề xuất 3 hành động tăng lợi nhuận trong tháng'], closeWhen: 'Lợi nhuận dự phóng ≥ 90% target' }); }
@@ -283,6 +360,12 @@ function detect(G, L, ctx = {}, N = null) {
     if (L.l7.adCost > 50000 && L.l7.roas != null && L.l7.roas < 8) add({ ...o, rule: 'L-ADS-ACOS', sev: 'P1', title: `ROAS Shopee Ads 7 ngày ${L.l7.roas.toFixed(1)} (mục tiêu ≥ 8)`, detail: `Chi phí Ads ${(L.l7.nmv ? L.l7.adCost / L.l7.nmv * 100 : 0).toFixed(1)}% NMV (kế hoạch 4%).`, steps: ['Tối ưu từ khoá', 'Hạ giá thầu'], closeWhen: 'ROAS ≥ 8' });
     if (L.p7.nmv > 0 && L.l7.nmv < L.p7.nmv * 0.6) add({ ...o, rule: 'L-WOW', sev: 'P1', title: `NMV 7 ngày giảm ${((1 - L.l7.nmv / L.p7.nmv) * 100).toFixed(0)}% so với tuần trước`, detail: `${vnd(L.l7.nmv)} vs ${vnd(L.p7.nmv)}.`, impactVnd: (L.p7.nmv - L.l7.nmv) * P.netRate, steps: ['Kiểm tra sản phẩm còn hiển thị / bị khoá', 'Kiểm tra Flash Sale, voucher đã hết', 'So giá đối thủ'], closeWhen: 'NMV 7 ngày ≥ 60% tuần trước' });
     if (L.l30.orders >= 10 && L.l30.take > 0.30) add({ ...o, rule: 'L-FEE-DRIFT', sev: 'P2', title: `Phí sàn ${(L.l30.take * 100).toFixed(1)}% NMV (cao)`, steps: ['Đối chiếu gói Voucher Xtra / Freeship Xtra có còn hiệu quả', 'Kiểm tra phí cố định theo ngành hàng'], closeWhen: 'Phí sàn ≤ 30% NMV' });
+    if (L.l30.sentN >= 10 && L.l30.backRate != null && L.l30.backRate > 0.05) add({ ...o, rule: 'L-BOOM-RATE', sev: L.l30.backRate > 0.10 ? 'P1' : 'P2', title: `Boom / hủy khi đang giao ${(L.l30.backRate * 100).toFixed(1)}% (30 ngày)`, detail: `${L.l30.backN} / ${L.l30.sentN} đơn đã giao ĐVVC · hàng hoàn về tốn phí ship 2 chiều`, impactVnd: L.l30.boomV,
+      steps: ['Gọi/nhắn xác nhận đơn COD giá trị cao trước khi gửi', 'Lọc khách từng boom, ưu tiên thanh toán online', 'Kiểm tra ĐVVC có giao thất bại bất thường không'], closeWhen: 'Tỷ lệ boom 30 ngày ≤ 5%' });
+    if (L.l30.refundN >= 2) add({ ...o, rule: 'L-REFUND-30', sev: L.l30.refundN >= 5 ? 'P1' : 'P2', title: `${L.l30.refundN} đơn hoàn tiền 30 ngày · ${vnd(L.l30.refundV)}`, impactVnd: L.l30.refundV,
+      steps: ['Đọc lý do trả hàng / hoàn tiền từng đơn', 'Tách lỗi sản phẩm, vận chuyển, mô tả sai', 'Đề xuất biện pháp (đóng gói, ảnh, mô tả) để giảm hoàn tiền'], closeWhen: '≤ 1 đơn hoàn tiền trong 30 ngày' });
+    if (L.tgtColor && L.dNow >= 7) for (const [c, lab] of [['g', 'Xanh'], ['w', 'Trắng']]) { const t = L.tgtColor[c], pace = t * L.dNow / L.dIn, a = L.mtd.colors[c]; if (t >= 20 && a < pace * 0.8) add({ ...o, rule: 'L-COLOR-PACE', subject: c, sev: a < pace * 0.6 ? 'P1' : 'P2', title: `Kệ ${lab}: ${a}/${Math.round(pace)} theo tiến độ projection (${Math.round(a / pace * 100)}%)`, detail: `Kế hoạch tháng ${t} kệ ${lab} · kịch bản ${P.scen || '–'}`,
+      steps: [`Đẩy riêng phân loại ${lab}: Flash Sale, ảnh bìa, voucher`, 'Kiểm tra tồn và hiển thị phân loại trên listing', 'Báo cáo hướng xử lý nếu cần đổi tỷ lệ màu'], closeWhen: `Kệ ${lab} MTD ≥ 80% tiến độ` }); }
     // --- added from the Director playbook ---
     for (const f of L.fs) if (P.floorPrice && f.b > hNow && f.price < P.floorPrice) add({ ...o, rule: 'L-FS-PRICE', subject: f.id, sev: 'P0', title: `Khung Flash Sale ${new Date((f.a + TZ) * 1000).toISOString().slice(5, 16).replace('T', ' ')} đặt giá ${vnd(f.price)} < sàn`, steps: ['Sửa giá Flash Sale ≥ 315.000₫ hoặc xoá khung', 'Giải trình người cài giá'], closeWhen: 'Không còn khung FS dưới giá sàn' });
     const discLive = L.disc.some(x => x.a <= hNow && x.b > hNow), fsLive = L.fs.some(x => x.a <= hNow && x.b > hNow);
@@ -311,7 +394,7 @@ function detect(G, L, ctx = {}, N = null) {
 }
 
 /* ============================== LEDGER (tasks, escalation, scorecards) ============================== */
-const OWNERS = { trang: { name: 'Nguyễn Thị Thuỳ Trang', short: 'Thuỳ Trang', channel: 'global' }, phu: { name: 'Nguyễn Đình Phú', short: 'Đình Phú', channel: 'local' }, manager: { name: 'Uyên Nhi', short: 'Chị Nhi', channel: '' } };
+const OWNERS = { trang: { name: 'Nguyễn Thị Thuỳ Trang', short: 'Thuỳ Trang', channel: 'global' }, phu: { name: 'Nguyễn Đình Phú', short: 'Đình Phú', channel: 'local' }, manager: { name: 'Khoi Bui', short: 'Khoi', channel: '' } };
 function ledger(events, issues, snaps = [], opt = {}) {
   const today = opt.today || todayVN(), byKey = new Map(issues.map(i => [i.key, i]));
   const tasks = new Map(), acks = new Map();
